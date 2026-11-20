@@ -1,0 +1,12 @@
+# compilación
+out/
+tools/bin/
+tools/tmp/
+# la clave de firma nunca se publica
+keystore/
+*.p12
+*.jks
+# generador de imágenes
+docs/preview/node_modules/
+docs/preview/fonts/
+__pycache__/
