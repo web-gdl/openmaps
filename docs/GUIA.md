@@ -87,6 +87,44 @@ Para comprobarla: **Ajustes ▸ Probar la voz**.
 
 En **Ajustes** puedes desactivar el historial o borrarlo; tus lugares guardados no se tocan.
 
+## Mapas sin conexión
+
+![Mapas sin conexión](screenshots/10-sin-conexion.png)
+
+Con un mapa sin conexión instalado, el mapa se ve **sin internet** en toda su zona: calles, nombres, colonias y lugares, con tu posición por GPS. Fuera de esa zona se sigue usando el mapa en línea.
+
+Ábrelo en **Ajustes ▸ Mapas sin conexión**.
+
+**Descargar un mapa**
+
+1. Toca **Descargar un mapa…** y elige el continente y luego el país o la región. Cada mapa muestra su tamaño y la fecha de sus datos; México pesa unos 686 MB.
+2. Revisa el tamaño y el espacio libre, y toca **Descargar**. Conviene hacerlo con Wi-Fi.
+3. El avance se ve en la notificación y en esta pantalla. La descarga sigue aunque cambies de app.
+4. Si se corta (sin señal, auto apagado), toca el mapa en la lista para **continuar donde se quedó**.
+5. Al terminar, la app comprueba que el archivo esté completo y el mapa queda activo.
+
+**Usar un archivo copiado a una memoria USB o SD**
+
+Puedes bajar el mapa en una computadora desde [download.mapsforge.org](https://download.mapsforge.org/maps/v5/) (archivos `.map`) y copiarlo a una memoria:
+
+- **Elegir un archivo .map…** abre el selector de archivos de Android.
+- **Buscar mapas en el equipo y en USB** revisa la memoria interna, las tarjetas SD y las memorias USB. Pide permiso para leer el almacenamiento.
+
+La memoria debe seguir conectada para usar ese mapa; si lo quieres siempre disponible, descárgalo desde la app.
+
+**Cada mapa de la lista**
+
+Tócalo para **verlo en el mapa**, **activarlo o desactivarlo**, o **borrarlo**. Un mapa descargado se borra del equipo; uno de USB solo se quita de la lista y el archivo no se toca. Los mapas descargados se borran también al desinstalar la app.
+
+**Qué funciona sin internet**
+
+| Funciona | Necesita internet |
+|---|---|
+| Ver el mapa en la zona de un mapa sin conexión | Buscar lugares (salvo tus lugares guardados y el historial) |
+| Tu posición por GPS | Calcular una ruta nueva |
+| Seguir una ruta ya calculada, con voz | Recalcular si te desvías |
+| Mis lugares e historial | La dirección de un punto marcado en el mapa |
+
 ## Ajustes
 
 | Opción | Qué hace |
@@ -96,18 +134,21 @@ En **Ajustes** puedes desactivar el historial o borrarlo; tus lugares guardados 
 | Colores del mapa | Automático (noche de 19:00 a 7:00), Día o Noche |
 | Detalle del mapa | Nítido (más calles y nombres) o letra grande / muy grande (menos nítido) |
 | Vista al navegar | Rumbo arriba o Norte arriba |
-| Mapas guardados en el equipo | Muestra cuánto ocupan y permite borrarlos |
+| Mapas sin conexión | Descarga, agrega, activa o borra mapas para usar sin internet |
+| Mapas guardados en el equipo | Lo ya visto del mapa en línea: cuánto ocupa y borrarlo |
 | Mis lugares | Abre la pantalla de lugares guardados e historial |
 | Historial de destinos | Lo activa o desactiva |
 | Borrar historial de destinos | Borra los destinos; los guardados no se tocan |
-| Diagnóstico | Estado del GPS, del mapa y de Mis lugares, último cierre inesperado y registro de errores |
+| Diagnóstico | Estado del GPS, del mapa, de los mapas sin conexión y de Mis lugares, último cierre inesperado y registro de errores |
 | Acerca de | Versión, créditos y servicios que usa |
 
 ## Problemas frecuentes
 
 | Problema | Qué revisar |
 |---|---|
-| El mapa sale gris o no carga | Internet del estéreo; **fecha y hora** correctas; Ajustes ▸ Diagnóstico |
+| El mapa sale gris o no carga | Internet del estéreo; **fecha y hora** correctas; Ajustes ▸ Diagnóstico. Para usarlo sin internet, instala un mapa sin conexión |
+| El mapa sin conexión no aparece | Que esté **activo** en Ajustes ▸ Mapas sin conexión y que estés dentro de su zona; si es de USB, que la memoria siga conectada |
+| La descarga del mapa falla | Espacio libre (el mapa más 50 MB) y conexión; tócalo en la lista para continuar donde se quedó |
 | «Buscando señal de GPS…» | GPS encendido en el estéreo y antena conectada; bajo techo puede tardar o no llegar |
 | La ruta no se calcula | Diagnóstico muestra el motivo; reintenta con «Cómo llegar» |
 | No se oye la voz | Ajustes ▸ Probar la voz; volumen de música del estéreo; altavoz activado durante la navegación |

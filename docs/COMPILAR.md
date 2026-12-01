@@ -8,7 +8,7 @@ aapt2 (recursos) → javac (Java 8) → D8 (dex) → alinear → apksig (firma v
 
 ## Requisitos
 
-- Linux, con `curl`, `unzip`, `tar` con soporte xz, `zip` y `python3`
+- Linux, con `curl`, `unzip`, `tar` con soporte xz, `zip`, `git` y `python3`
 - Java 17 o posterior (JDK, con `javac` y `keytool`)
 
 ## Pasos
@@ -21,11 +21,14 @@ tools/setup.sh    # solo la primera vez
 
 | Paso | Qué hace |
 |---|---|
-| `tools/setup.sh` | Descarga en `tools/bin`: `android.jar` y `api-versions.xml` (API 33, del SDK que publica AndroidIDE), `aapt2` (de apktool 2.11.1) y `jadx-all.jar` (jadx 1.5.1, que incluye D8 y apksig). Son unos 230 MB de descarga |
-| `./test.sh` | Corre las 105 pruebas de la lógica en Java puro, sin Android |
+| `tools/setup.sh` | Descarga en `tools/bin`: `android.jar` y `api-versions.xml` (API 33, del SDK que publica AndroidIDE), `aapt2` (de apktool 2.11.1) y `jadx-all.jar` (jadx 1.5.1, que incluye D8 y apksig). Son unos 230 MB de descarga. Después llama a `tools/mapsforge.sh` |
+| `tools/mapsforge.sh` | Descarga el código de Mapsforge (commit fijo `f136dce`) y AndroidSVG (`Release_1.4`), los compila con `javac` en `tools/bin/mapsforge.jar` y copia a `tools/bin/mapsforge-assets/` el tema «default» con solo los símbolos que usa |
+| `./test.sh` | Corre las 114 pruebas de la lógica en Java puro, sin Android |
 | `./build.sh` | Deja el APK firmado en `out/OpenMaps.apk` y su suma en `out/SHA256SUMS.txt` |
 
-Si ya tienes esas herramientas, indícalas con `TOOLS`, `ANDROID_JAR`, `AAPT2` o `JADX_JAR`.
+Si ya tienes esas herramientas, indícalas con `TOOLS`, `ANDROID_JAR`, `AAPT2`, `JADX_JAR`, `MAPSFORGE_JAR` o `MAPSFORGE_ASSETS`.
+
+`build.sh` añade al APK el código de `mapsforge.jar` (en el mismo `classes.dex`) y junta `assets/` con el tema del mapa sin conexión.
 
 ## Comprobar la compatibilidad con Android 8.0
 
@@ -36,6 +39,8 @@ python3 tools/apicheck.py tools/bin/api-versions.xml out/build/classes 26
 ```
 
 Revisa cada referencia del código a clases y métodos de la plataforma, incluidas las heredadas. Si alguna es más nueva, la muestra como «NO DISPONIBLE».
+
+Para revisar también Mapsforge, extrae `tools/bin/mapsforge.jar` en una carpeta y pásala en lugar de `out/build/classes`. Marca dos falsos positivos: `LineBreaker` (Android 10) se usa solo tras comprobar `Build.VERSION.SDK_INT`, y `StringBuilder.setLength` sí existe (es heredado).
 
 ## Firma
 
@@ -80,10 +85,13 @@ src/com/webgdl/mapa/
   net/Http.java, Json.java  red y lector JSON mínimo
   route/                    Router (OSRM), Route, Navigator (lógica de guía), Instructions (textos y voz)
   search/                   Geocoder (Nominatim y Photon), Place, PlaceStore (Mis lugares e historial)
+  offline/                  OfflineMaps (abre los .map y dibuja teselas con Mapsforge), MapCatalog (lista de
+                            mapas del servidor), MapDownloadService (descarga con reanudación)
 res/                        iconos vectoriales, textos y tema
 assets/voz/                 29 avisos de voz en OGG
+assets/licencias/           textos de LGPL-3.0, GPL-3.0 y Apache 2.0 (van dentro del APK)
 test/Tests.java             pruebas de la lógica
-tools/                      setup.sh, Sign.java, align.py, apicheck.py, generar_voz.py
+tools/                      setup.sh, mapsforge.sh, Sign.java, align.py, apicheck.py, generar_voz.py
 docs/preview/               generador de las imágenes del README
 descargas/                  APK publicado y su suma
 ```

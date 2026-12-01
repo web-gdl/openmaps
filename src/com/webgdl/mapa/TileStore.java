@@ -23,13 +23,13 @@ import java.util.concurrent.atomic.AtomicLong;
 final class TileStore {
     interface Listener { void onTileLoaded(); }
 
-    /** Fuentes de mapa (hoy solo OpenStreetMap; la estructura admite añadir otras). */
-    static final int OSM = 0;
-    private static final String[] URLS = {"https://tile.openstreetmap.org/{z}/{x}/{y}.png"};
-    private static final String[] DIRS = {"osm"};
+    /** Fuentes: OpenStreetMap en línea, o el mapa sin conexión dibujado en el equipo. */
+    static final int OSM = 0, OFFLINE = 1;
+    private static final String[] URLS = {"https://tile.openstreetmap.org/{z}/{x}/{y}.png", null};
+    private static final String[] DIRS = {"osm", null};
     static final long DISK_LIMIT = 300L << 20;
-    private final java.util.concurrent.atomic.AtomicInteger[] okCount = new java.util.concurrent.atomic.AtomicInteger[1];
-    private final java.util.concurrent.atomic.AtomicInteger[] failCount = new java.util.concurrent.atomic.AtomicInteger[1];
+    private final java.util.concurrent.atomic.AtomicInteger[] okCount = new java.util.concurrent.atomic.AtomicInteger[2];
+    private final java.util.concurrent.atomic.AtomicInteger[] failCount = new java.util.concurrent.atomic.AtomicInteger[2];
     private static final long STALE_MS = 30L * 24 * 3600 * 1000;
     private static final int MAX_QUEUE = 48;
 
@@ -38,7 +38,9 @@ final class TileStore {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Object lock = new Object();
     private final HashSet<Long> pending = new HashSet<>();
-    private final ArrayDeque<Long> diskQ = new ArrayDeque<>(), netQ = new ArrayDeque<>();
+    private final ArrayDeque<Long> diskQ = new ArrayDeque<>(), netQ = new ArrayDeque<>(), renderQ = new ArrayDeque<>();
+    private volatile com.webgdl.mapa.offline.OfflineMaps offline;
+    private volatile int offlineSize = 256;
     private final HashMap<Long, Long> failed = new HashMap<>();
     private final AtomicLong diskBytes = new AtomicLong(-1);
     private volatile Listener listener;
@@ -58,6 +60,8 @@ final class TileStore {
         start("teselas-disco", new Runnable() { public void run() { scan(); diskLoop(); } });
         start("teselas-red-1", new Runnable() { public void run() { netLoop(); } });
         start("teselas-red-2", new Runnable() { public void run() { netLoop(); } });
+        start("mapa-sin-conexion-1", new Runnable() { public void run() { renderLoop(); } });
+        start("mapa-sin-conexion-2", new Runnable() { public void run() { renderLoop(); } });
         for (int i = 0; i < okCount.length; i++) { okCount[i] = new java.util.concurrent.atomic.AtomicInteger(); failCount[i] = new java.util.concurrent.atomic.AtomicInteger(); }
     }
     private static void start(String name, Runnable r) {
@@ -76,6 +80,31 @@ final class TileStore {
     boolean unreachable(int src) { return okCount[src].get() == 0 && failCount[src].get() >= 6; }
 
     void setListener(Listener l) { listener = l; }
+
+    void setOffline(com.webgdl.mapa.offline.OfflineMaps o) { offline = o; }
+    /** Fuente de la tesela: el mapa sin conexión donde lo hay; OpenStreetMap en línea en el resto. */
+    int sourceFor(int z, int x, int y) {
+        com.webgdl.mapa.offline.OfflineMaps o = offline;
+        return o != null && o.covers(z, x, y) ? OFFLINE : OSM;
+    }
+    /** Tamaño en píxeles de las teselas sin conexión (256 × escala del mapa). */
+    void setOfflineSize(int size) {
+        size = Math.max(256, Math.min(768, size));
+        if (size == offlineSize) return;
+        offlineSize = size;
+        offlineChanged();
+    }
+    /** Cambiaron los mapas sin conexión o su tamaño: se vuelven a dibujar. */
+    void offlineChanged() {
+        synchronized (lock) {
+            for (Long k : renderQ) pending.remove(k);
+            renderQ.clear();
+            java.util.Iterator<Long> it = failed.keySet().iterator();
+            while (it.hasNext()) if (ks(it.next()) == OFFLINE) it.remove();
+        }
+        for (Long k : mem.snapshot().keySet()) if (ks(k) == OFFLINE) mem.remove(k);
+        loaded();
+    }
     Bitmap peek(int src, int z, int x, int y) { return mem.get(key(src, z, x, y)); }
     Bitmap get(int src, int z, int x, int y) {
         long k = key(src, z, x, y);
@@ -89,8 +118,9 @@ final class TileStore {
                 failed.remove(k);
             }
             pending.add(k);
-            diskQ.addLast(k);
-            while (diskQ.size() > MAX_QUEUE) pending.remove(diskQ.pollFirst());
+            ArrayDeque<Long> q = ks(k) == OFFLINE ? renderQ : diskQ;
+            q.addLast(k);
+            while (q.size() > MAX_QUEUE) pending.remove(q.pollFirst());
             lock.notifyAll();
         }
         return null;
@@ -143,6 +173,29 @@ final class TileStore {
                     lock.notifyAll();
                 } else pending.remove(k);
             }
+        }
+    }
+
+    /** Dibuja teselas del mapa sin conexión (lo último pedido primero). */
+    private void renderLoop() {
+        while (true) {
+            long k;
+            synchronized (lock) {
+                while (renderQ.isEmpty()) { try { lock.wait(); } catch (InterruptedException e) { return; } }
+                k = renderQ.pollLast();
+            }
+            com.webgdl.mapa.offline.OfflineMaps o = offline;
+            int gen = o == null ? -1 : o.generation(), size = offlineSize;
+            Bitmap b = null;
+            try { if (o != null) b = o.render(kz(k), kx(k), ky(k), size); }
+            catch (Throwable t) { if (failCount[OFFLINE].incrementAndGet() <= 3) Diag.log("mapa sin conexión", t); }
+            boolean current = o != null && o.generation() == gen && size == offlineSize;
+            synchronized (lock) {
+                pending.remove(k);
+                if (b == null && current) failed.put(k, System.currentTimeMillis());
+            }
+            if (b != null && current) { mem.put(k, b); okCount[OFFLINE].incrementAndGet(); }
+            loaded();
         }
     }
 

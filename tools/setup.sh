@@ -26,5 +26,9 @@ if [ ! -f ../bin/jadx-all.jar ]; then
     cp lib/jadx-1.5.1-all.jar ../bin/jadx-all.jar
 fi
 cd .. && rm -rf tmp
+if [ ! -f bin/mapsforge.jar ] || [ ! -d bin/mapsforge-assets ]; then
+    echo "· lector de mapas sin conexión (Mapsforge y AndroidSVG, compilados desde su código)"
+    sh ./mapsforge.sh
+fi
 ls -l bin
 echo "Listo. Ahora: ./build.sh"

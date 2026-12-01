@@ -34,6 +34,9 @@ import com.webgdl.mapa.route.Router;
 import com.webgdl.mapa.search.Geocoder;
 import com.webgdl.mapa.search.Place;
 import com.webgdl.mapa.search.PlaceStore;
+import com.webgdl.mapa.offline.MapCatalog;
+import com.webgdl.mapa.offline.MapDownloadService;
+import com.webgdl.mapa.offline.OfflineMaps;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -124,6 +127,11 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
                 .putFloat("zoom", (float) (mode == NAV ? 15 : map.zoom())).apply();
     }
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
+        if (code == REQ_STORAGE) {
+            if (r.length > 0 && r[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) scanForMaps();
+            else say("Sin permiso de almacenamiento no se pueden buscar mapas en la memoria USB o SD", 6000);
+            return;
+        }
         app.loc.ensure();
         if (!app.loc.hasPermission()) say("Sin permiso de ubicación no se puede mostrar tu posición ni navegar", 6000);
     }
@@ -135,7 +143,10 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
         } else if (app.loc.gpsOff && app.loc.hasPermission()) say("El GPS está apagado: actívalo en los ajustes del estéreo", 5000);
         else {
             String e = app.tiles.recentError();
-            if (e != null && !e.equals(shownTileError)) say("No se pueden descargar mapas: " + e, 6000);
+            // dentro de un mapa sin conexión no hace falta avisar que no se descargan mapas
+            if (app.offline.at(map.centerLat(), map.centerLon()) != null) e = null;
+            if (e != null && !e.equals(shownTileError)) say("No se pueden descargar mapas: " + e
+                    + (app.offline.active() ? "" : ". Para usar el mapa sin internet: Ajustes ▸ Mapas sin conexión"), 7000);
             shownTileError = e;
         }
         handler.postDelayed(this, mode == NAV ? 4000 : 6000);
@@ -822,7 +833,7 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
             final List<Place> fr = res; final Throwable fe = err;
             handler.post(new Runnable() { public void run() {
                 if (gen != searchGen || isFinishing() || mode == NAV || mode == ROUTE) return;
-                if (fr == null) { showRows(new ArrayList<Ui.Row>(), Errors.message(fe), false); return; }
+                if (fr == null) { showRows(new ArrayList<Ui.Row>(), Errors.message(fe) + offlineHint(fe), false); return; }
                 List<Ui.Row> rows = new ArrayList<>();
                 for (Place p : fr) rows.add(row(p, R.drawable.ic_place));
                 showRows(rows, rows.isEmpty() ? "Sin resultados para «" + q + "»" : null, false);
@@ -900,7 +911,7 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
             handler.post(new Runnable() { public void run() {
                 if (gen != routeGen || isFinishing() || mode == NAV) return;
                 routeBtn.setText("Cómo llegar");
-                if (fr == null) { say(Errors.message(fe) + ". Toca «Cómo llegar» para reintentar.", 10000); return; }
+                if (fr == null) { say(Errors.message(fe) + offlineHint(fe) + ". Toca «Cómo llegar» para reintentar.", 10000); return; }
                 Diag.log("ruta lista: " + Math.round(fr.distance) + " m, " + fr.steps.length + " maniobras");
                 if (fresh) hideBanner.run();
                 else say("Ruta desde tu última ubicación conocida; se ajustará al recibir la señal de GPS", 7000);
@@ -1096,6 +1107,11 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
             ad.rows.add(new Ui.Row(R.drawable.ic_explore, "Colores del mapa", tema == 0 ? "Automático (noche de 19:00 a 7:00)" : tema == 1 ? "Día" : "Noche", null, "tema"));
             ad.rows.add(new Ui.Row(R.drawable.ic_search, "Detalle del mapa", esc == 0 ? "Nítido: más calles y nombres" : esc == 1 ? "Letra grande (menos nítido)" : "Letra muy grande (menos nítido)", null, "escala"));
             ad.rows.add(new Ui.Row(R.drawable.ic_north, "Vista al navegar", app.prefs.getBoolean("norte", false) ? "Norte arriba" : "Rumbo arriba", null, "norte"));
+            int nOff = 0;
+            for (OfflineMaps.Info i : app.offline.list()) if (i.enabled && i.ok()) nOff++;
+            MapDownloadService.Status ds = MapDownloadService.status();
+            ad.rows.add(new Ui.Row(R.drawable.ic_map, "Mapas sin conexión", ds != null && ds.running ? "Descargando " + ds.name + " · " + ds.percent() + " %"
+                    : nOff == 0 ? "Ninguno: el mapa necesita internet" : nOff + (nOff == 1 ? " mapa activo" : " mapas activos"), null, "offline"));
             ad.rows.add(new Ui.Row(R.drawable.ic_delete, "Mapas guardados en el equipo", String.format(Locale.US, "%.1f MB · toca para borrar", app.tiles.diskBytes() / 1048576.0), null, "cache"));
             ad.rows.add(new Ui.Row(R.drawable.ic_bookmarks, "Mis lugares", app.places.savedCount() + " guardados · " + app.places.history().size() + " destinos en el historial", null, "mis"));
             ad.rows.add(new Ui.Row(R.drawable.ic_history, "Historial de destinos", historyOn() ? "Se anota cada destino al iniciar la navegación" : "Desactivado: no se anotan destinos", null, "hist"));
@@ -1114,6 +1130,7 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
                 else if (k.equals("escala")) app.prefs.edit().putInt("nitidez", (app.prefs.getInt("nitidez", 0) + 1) % 3).apply();
                 else if (k.equals("norte")) { app.prefs.edit().putBoolean("norte", !app.prefs.getBoolean("norte", false)).apply(); if (mode == NAV) onNavUpdate(); }
                 else if (k.equals("cache")) app.tiles.clearDisk(fill);
+                else if (k.equals("offline")) showOfflineMaps();
                 else if (k.equals("acerca")) showAbout();
                 else if (k.equals("diag")) showDiag();
                 else if (k.equals("mis")) showMyPlaces(false);
@@ -1124,8 +1141,258 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
                 fill.run();
             }
         });
-        new AlertDialog.Builder(this).setTitle("Ajustes").setView(lv).setPositiveButton("Cerrar", null).show();
+        settingsDialog = new AlertDialog.Builder(this).setTitle("Ajustes").setView(lv).setPositiveButton("Cerrar", null).show();
     }
+    // ------------------------------------------------------------------ mapas sin conexión
+    private static final int REQ_STORAGE = 2, REQ_PICK_MAP = 7;
+    private Runnable offlineRefresh;
+    private AlertDialog settingsDialog;
+
+    private String offlineHint(Throwable t) {
+        boolean net = t instanceof java.io.IOException && !(t instanceof com.webgdl.mapa.net.Http.StatusException)
+                && !(t instanceof Route.NoRouteException);
+        return net && app.offline.active() ? " (sin internet solo funciona el mapa; buscar y calcular rutas necesitan conexión)" : "";
+    }
+    private void offlineChanged() { if (offlineRefresh != null) offlineRefresh.run(); }
+    private void inBackground(final Runnable work, final Runnable then) {
+        new Thread(new Runnable() { public void run() {
+            try { work.run(); } catch (Throwable t) { Diag.log("mapas sin conexión", t); }
+            handler.post(new Runnable() { public void run() { if (then != null) then.run(); offlineChanged(); } });
+        } }, "mapas").start();
+    }
+    private static String mapDate(long ms) {
+        if (ms <= 0) return "";
+        Calendar c = Calendar.getInstance();
+        c.setTimeInMillis(ms);
+        String[] m = {"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"};
+        return c.get(Calendar.DAY_OF_MONTH) + " " + m[c.get(Calendar.MONTH)] + " " + c.get(Calendar.YEAR);
+    }
+    private String freeSpace() {
+        try { return MapCatalog.size(new android.os.StatFs(app.offline.dir.getPath()).getAvailableBytes()); }
+        catch (RuntimeException e) { return "?"; }
+    }
+
+    /** Ajustes ▸ Mapas sin conexión: lista de mapas, descarga y archivos de USB o SD. */
+    private void showOfflineMaps() {
+        final Ui.RowAdapter ad = ui.new RowAdapter();
+        final ListView lv = new ListView(this);
+        lv.setAdapter(ad);
+        lv.setDividerHeight(0);
+        final AlertDialog[] dlg = new AlertDialog[1];
+        final Runnable fill = new Runnable() { public void run() {
+            ad.rows.clear();
+            MapDownloadService.Status ds = MapDownloadService.status();
+            if (ds != null && ds.running)
+                ad.rows.add(new Ui.Row(R.drawable.ic_download, "Descargando " + ds.name + " · " + ds.percent() + " %",
+                        MapCatalog.size(ds.done) + (ds.total > 0 ? " de " + MapCatalog.size(ds.total) : "") + " · toca para cancelar", null, "cancelar"));
+            else if (ds != null && ds.error != null)
+                ad.rows.add(new Ui.Row(R.drawable.ic_download, ds.name + ": no se completó", ds.error + " · toca para reintentar", null, "reintentar"));
+            for (OfflineMaps.Info i : app.offline.list()) {
+                String sub;
+                if (!i.ok()) sub = "No se puede abrir: " + i.error;
+                else sub = (i.enabled ? "Activo" : "Desactivado") + " · " + MapCatalog.size(i.bytes)
+                        + (i.date > 0 ? " · datos del " + mapDate(i.date) : "") + (i.downloaded ? "" : " · archivo externo");
+                ad.rows.add(new Ui.Row(i.downloaded ? R.drawable.ic_map : R.drawable.ic_sd_card, i.name, sub, null, i));
+            }
+            if (app.offline.list().isEmpty())
+                ad.rows.add(new Ui.Row(0, "Todavía no hay mapas sin conexión", "Con uno instalado, el mapa se ve sin internet en toda su zona", null, null));
+            ad.rows.add(new Ui.Row(R.drawable.ic_download, "Descargar un mapa…", "Por país o región · conviene usar Wi-Fi · libre: " + freeSpace(), null, "descargar"));
+            ad.rows.add(new Ui.Row(R.drawable.ic_folder_open, "Elegir un archivo .map…", "Copiado a una memoria USB o SD", null, "elegir"));
+            ad.rows.add(new Ui.Row(R.drawable.ic_search, "Buscar mapas en el equipo y en USB", null, null, "buscar"));
+            ad.notifyDataSetChanged();
+        } };
+        offlineRefresh = fill;
+        fill.run();
+        final Runnable tick = new Runnable() { public void run() {
+            if (dlg[0] == null || !dlg[0].isShowing()) return;
+            MapDownloadService.Status ds = MapDownloadService.status();
+            if (ds != null && ds.running) fill.run();
+            handler.postDelayed(this, 1000);
+        } };
+        MapDownloadService.setListener(new MapDownloadService.Listener() {
+            public void onDownload(MapDownloadService.Status st) {
+                if (!st.running) { fill.run(); if (st.finished) say(st.name + " ya funciona sin conexión", 5000); }
+            }
+        });
+        lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            public void onItemClick(AdapterView<?> a, View v, int i, long id) {
+                Object t = ad.rows.get(i).tag;
+                if (t instanceof OfflineMaps.Info) offlineMapOptions((OfflineMaps.Info) t, dlg[0]);
+                else if ("descargar".equals(t)) browseCatalog("", fill);
+                else if ("elegir".equals(t)) pickMapFile();
+                else if ("buscar".equals(t)) scanForMaps();
+                else if ("cancelar".equals(t)) {
+                    MapDownloadService.cancel(MainActivity.this);
+                    say("Cancelando… lo descargado se conserva para continuar después", 4000);
+                } else if ("reintentar".equals(t)) {
+                    MapDownloadService.Status ds = MapDownloadService.status();
+                    if (ds != null) MapDownloadService.start(MainActivity.this, ds.path, ds.name, ds.total);
+                    handler.postDelayed(fill, 500);
+                }
+            }
+        });
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Mapas sin conexión").setView(lv).setPositiveButton("Cerrar", null).show();
+        dlg[0].setOnDismissListener(new DialogInterface.OnDismissListener() {
+            public void onDismiss(DialogInterface d) { offlineRefresh = null; MapDownloadService.setListener(null); }
+        });
+        handler.postDelayed(tick, 1000);
+    }
+
+    private void offlineMapOptions(final OfflineMaps.Info info, final AlertDialog parent) {
+        List<Ui.Row> rows = new ArrayList<>();
+        if (info.ok()) {
+            rows.add(new Ui.Row(R.drawable.ic_place, "Ver su zona en el mapa", null, null, "ver"));
+            rows.add(new Ui.Row(R.drawable.ic_map, info.enabled ? "Desactivar" : "Activar",
+                    info.enabled ? "Se usará el mapa en línea en su zona" : "Usarlo en su zona", null, "activar"));
+        }
+        rows.add(new Ui.Row(R.drawable.ic_delete, info.downloaded ? "Borrar del equipo" : "Quitar de la lista",
+                info.downloaded ? "Libera " + MapCatalog.size(info.bytes) : "El archivo de la memoria no se toca", null, "quitar"));
+        pick(info.name, rows, new Pick() { public void on(Object k) {
+            if ("ver".equals(k)) {
+                if (parent != null) parent.dismiss();
+                if (settingsDialog != null) settingsDialog.dismiss();
+                int pad = ui.dp(40);
+                map.fitBounds(info.minLat, info.minLon, info.maxLat, info.maxLon, pad, pad + ui.dp(70), ui.dp(84) + pad, pad);
+                userMoved();
+            } else if ("activar".equals(k)) {
+                inBackground(new Runnable() { public void run() { app.offline.setEnabled(info.id, !info.enabled); } }, null);
+            } else if ("quitar".equals(k)) {
+                if (!info.downloaded) { inBackground(new Runnable() { public void run() { app.offline.remove(info); } }, null); return; }
+                new AlertDialog.Builder(MainActivity.this).setMessage("¿Borrar «" + info.name + "» (" + MapCatalog.size(info.bytes) + ")? Para volver a usarlo habrá que descargarlo otra vez.")
+                        .setPositiveButton("Borrar", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
+                            inBackground(new Runnable() { public void run() { app.offline.remove(info); } }, null);
+                        } }).setNegativeButton("Cancelar", null).show();
+            }
+        } });
+    }
+
+    /** Navega el catálogo de Mapsforge por carpetas (continente → país) y descarga el mapa elegido. */
+    private void browseCatalog(final String path, final Runnable after) {
+        final Ui.RowAdapter ad = ui.new RowAdapter();
+        final ListView lv = new ListView(this);
+        lv.setAdapter(ad);
+        lv.setDividerHeight(0);
+        ad.rows.add(new Ui.Row(R.drawable.ic_download, "Cargando la lista de mapas…", null, null, null));
+        final AlertDialog d = new AlertDialog.Builder(this).setTitle(path.isEmpty() ? "Descargar un mapa" : MapCatalog.pretty(path.replaceAll("/$", "").replaceAll(".*/", "")))
+                .setView(lv).setNegativeButton("Cerrar", null).show();
+        new Thread(new Runnable() { public void run() {
+            List<MapCatalog.Entry> res = null; Throwable err = null;
+            try { res = MapCatalog.parse(com.webgdl.mapa.net.Http.getText(MapCatalog.INDEX + path, 1 << 20, 15000), path); }
+            catch (Throwable t) { err = t; Diag.log("catálogo de mapas", t); }
+            final List<MapCatalog.Entry> fr = res; final Throwable fe = err;
+            handler.post(new Runnable() { public void run() {
+                ad.rows.clear();
+                if (!path.isEmpty()) ad.rows.add(new Ui.Row(R.drawable.ic_arrow_back, "Volver", null, null, "volver"));
+                if (fr == null) ad.rows.add(new Ui.Row(0, "No se pudo cargar la lista", Errors.message(fe), null, null));
+                else for (MapCatalog.Entry e : fr) {
+                    if (e.folder) ad.rows.add(new Ui.Row(R.drawable.ic_folder_open, e.label(), null, null, e));
+                    else ad.rows.add(new Ui.Row(R.drawable.ic_map, e.label(), e.date.isEmpty() ? null : "Datos del " + e.date, MapCatalog.size(e.bytes), e));
+                }
+                ad.notifyDataSetChanged();
+            } });
+        } }, "catalogo").start();
+        lv.setOnItemClickListener(new AdapterView.OnItemClickListener() {
+            public void onItemClick(AdapterView<?> a, View v, int i, long id) {
+                Object t = ad.rows.get(i).tag;
+                if ("volver".equals(t)) {
+                    d.dismiss();
+                    String up = path.replaceAll("[^/]+/$", "");
+                    browseCatalog(up, after);
+                } else if (t instanceof MapCatalog.Entry) {
+                    final MapCatalog.Entry e = (MapCatalog.Entry) t;
+                    if (e.folder) { d.dismiss(); browseCatalog(e.path, after); return; }
+                    confirmDownload(e, d, after);
+                }
+            }
+        });
+    }
+
+    private void confirmDownload(final MapCatalog.Entry e, final AlertDialog catalog, final Runnable after) {
+        MapDownloadService.Status ds = MapDownloadService.status();
+        if (ds != null && ds.running) { say("Ya hay una descarga en curso: " + ds.name, 4000); return; }
+        long free = -1;
+        try { free = new android.os.StatFs(app.offline.dir.getPath()).getAvailableBytes(); } catch (RuntimeException ignored) { }
+        String msg = "Tamaño: " + (e.bytes > 0 ? MapCatalog.size(e.bytes) : "desconocido") + "\nEspacio libre: " + (free >= 0 ? MapCatalog.size(free) : "?")
+                + "\n\nConviene usar Wi-Fi. La descarga sigue aunque cierres la app y, si se corta, continúa donde se quedó al pedirla de nuevo."
+                + "\n\nCon el mapa instalado podrás ver el mapa sin internet en su zona; buscar y calcular rutas seguirán necesitando conexión.";
+        if (e.bytes > 0 && free >= 0 && free < e.bytes + (50L << 20)) msg = "No hay espacio suficiente.\n\n" + msg;
+        new AlertDialog.Builder(this).setTitle("Descargar " + e.label()).setMessage(msg)
+                .setPositiveButton("Descargar", new DialogInterface.OnClickListener() { public void onClick(DialogInterface d, int w) {
+                    MapDownloadService.start(MainActivity.this, e.path, e.label(), e.bytes);
+                    catalog.dismiss();
+                    say("Descargando " + e.label() + "; el avance se ve en la notificación", 5000);
+                    handler.postDelayed(after, 600);
+                } }).setNegativeButton("Cancelar", null).show();
+    }
+
+    /** Selector de archivos del sistema; si el estéreo no lo trae, se buscan los mapas a mano. */
+    private void pickMapFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { startActivityForResult(i, REQ_PICK_MAP); }
+        catch (android.content.ActivityNotFoundException e) {
+            say("Este equipo no tiene selector de archivos; se buscarán los mapas en la memoria", 5000);
+            scanForMaps();
+        }
+    }
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code != REQ_PICK_MAP || result != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri u = data.getData();
+        try { getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION); }
+        catch (RuntimeException e) { Diag.log("permiso del archivo", e); }
+        inBackground(new Runnable() { public void run() { app.offline.addExternal(u.toString()); } }, new Runnable() { public void run() {
+            for (OfflineMaps.Info i : app.offline.list()) if (i.id.equals(u.toString()))
+                say(i.ok() ? i.name + " agregado: ya funciona sin conexión" : "No se pudo usar el archivo: " + i.error, 6000);
+        } });
+    }
+
+    /** Busca archivos .map en la memoria del equipo, tarjetas SD y memorias USB. */
+    private void scanForMaps() {
+        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE}, REQ_STORAGE);
+            return;
+        }
+        say("Buscando mapas en la memoria y en USB…", 0);
+        final List<java.io.File> found = new ArrayList<>();
+        inBackground(new Runnable() { public void run() {
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            List<java.io.File> roots = new ArrayList<>();
+            roots.add(android.os.Environment.getExternalStorageDirectory());
+            for (String base : new String[]{"/storage", "/mnt", "/mnt/media_rw", "/mnt/usb"}) {
+                java.io.File[] l = new java.io.File(base).listFiles();
+                if (l != null) for (java.io.File f : l) if (f.isDirectory() && !f.getName().equals("self") && !f.getName().equals("emulated")) roots.add(f);
+            }
+            for (java.io.File r : roots) scan(r, 0, found, seen);
+        } }, new Runnable() { public void run() {
+            hideBanner.run();
+            if (found.isEmpty()) { say("No se encontraron archivos .map. Cópialo a la memoria USB o SD y vuelve a buscar.", 7000); return; }
+            final List<Ui.Row> rows = new ArrayList<>();
+            for (java.io.File f : found) rows.add(new Ui.Row(R.drawable.ic_sd_card, MapCatalog.pretty(f.getName()), f.getParent(), MapCatalog.size(f.length()), f));
+            pick("Mapas encontrados", rows, new Pick() { public void on(Object t) {
+                final java.io.File f = (java.io.File) t;
+                inBackground(new Runnable() { public void run() { app.offline.addExternal("file:" + f.getAbsolutePath()); } }, new Runnable() { public void run() {
+                    for (OfflineMaps.Info i : app.offline.list()) if (i.id.equals("file:" + f.getAbsolutePath()))
+                        say(i.ok() ? i.name + " agregado: ya funciona sin conexión" : "No se pudo usar el archivo: " + i.error, 6000);
+                } });
+            } });
+        } });
+    }
+    private void scan(java.io.File d, int depth, List<java.io.File> out, java.util.Set<String> seen) {
+        if (depth > 4 || out.size() > 40) return;
+        String canon;
+        try { canon = d.getCanonicalPath(); } catch (java.io.IOException e) { return; }
+        if (!seen.add(canon) || canon.startsWith(app.offline.dir.getPath())) return;
+        java.io.File[] l = d.listFiles();
+        if (l == null) return;
+        for (java.io.File f : l) {
+            String n = f.getName();
+            if (n.startsWith(".")) continue;
+            if (f.isDirectory()) { if (!(depth == 0 && n.equals("Android"))) scan(f, depth + 1, out, seen); }
+            else if (n.toLowerCase(Locale.ROOT).endsWith(".map") && f.length() > (1 << 20)) out.add(f);
+        }
+    }
+
     private void showDiag() {
         LocationSource.Fix f = app.loc.last;
         StringBuilder b = new StringBuilder();
@@ -1138,6 +1405,8 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
                 .append(historyOn() ? "" : " (historial desactivado)").append(app.places.lastError() == null ? "" : " · " + app.places.lastError()).append('\n');
         String e = app.tiles.recentError();
         if (e != null) b.append("Mapas: ").append(e).append('\n');
+        for (OfflineMaps.Info i : app.offline.list())
+            b.append("Sin conexión: ").append(i.name).append(" · ").append(i.ok() ? (i.enabled ? "activo" : "desactivado") + " · " + MapCatalog.size(i.bytes) : i.error).append('\n');
         String crash = Diag.lastCrash();
         if (crash != null) b.append("\nÚLTIMO CIERRE INESPERADO\n").append(crash).append('\n');
         b.append("\nREGISTRO\n").append(Diag.dump());
@@ -1156,9 +1425,11 @@ public final class MainActivity extends Activity implements MapView.Listener, Lo
                         + "Mapas y datos: © colaboradores de OpenStreetMap (licencia ODbL), openstreetmap.org/copyright\n"
 
                         + "Búsqueda: Nominatim y Photon.\nRutas: OSRM (servidores de FOSSGIS y del proyecto OSRM).\n"
-                        + "Voz: Piper es_MX «claude».\nIconos: Material Icons (Apache 2.0).\n\n"
+                        + "Voz: Piper es_MX «claude».\nIconos: Material Icons (Apache 2.0).\n"
+                        + "Mapas sin conexión: Mapsforge (LGPL-3.0, github.com/mapsforge/mapsforge) y AndroidSVG (Apache 2.0); "
+                        + "archivos de mapa de download.mapsforge.org. Los textos de las licencias van en la app (assets/licencias).\n\n"
                         + "Sin cuenta, sin anuncios y sin rastreo. La app solo se conecta a esos servicios para pedir mapas, "
-                        + "búsquedas y rutas.\n\nLas indicaciones son una ayuda: respeta siempre las señales y el reglamento de tránsito.")
+                        + "búsquedas, rutas y mapas sin conexión.\n\nLas indicaciones son una ayuda: respeta siempre las señales y el reglamento de tránsito.")
                 .setPositiveButton("Cerrar", null).show();
     }
 }

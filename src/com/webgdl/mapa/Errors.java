@@ -3,9 +3,9 @@ package com.webgdl.mapa;
 import com.webgdl.mapa.net.Http;
 import com.webgdl.mapa.route.Route;
 
-final class Errors {
+public final class Errors {
     private Errors() {}
-    static String message(Throwable t) {
+    public static String message(Throwable t) {
         if (t instanceof Route.NoRouteException) return "No se encontró una ruta en auto hasta ese punto";
         if (t instanceof Http.StatusException) {
             int c = ((Http.StatusException) t).code;

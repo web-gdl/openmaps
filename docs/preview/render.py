@@ -313,22 +313,24 @@ def screen_nav(dark=False):
     b += fabs(W, H)
     return svg(W, H, b)
 
-def dialog(title, tabs_active, rows, w=600):
+def dialog(title, tabs_active, rows, w=600, button_label='CERRAR'):
     """AlertDialog oscuro de Theme.Material con pestañas y lista (MainActivity.showMyPlaces)."""
     rh = 70
-    h = 24 + 28 + 16 + 70 + len(rows) * rh + 60
+    tabs_h = 0 if tabs_active is None else 70
+    h = 24 + 28 + 16 + tabs_h + len(rows) * rh + 60
     x, y = (W - w) / 2, (H - h) / 2
     out = '<rect width="100%" height="100%" fill="rgba(0,0,0,0.6)"/>'
     out += f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="#424242" filter="url(#sombra)"/>'
     out += text(x + 24, y + 24 + 22, title, 20, weight=500)
     ty = y + 24 + 28 + 16
     tw = (w - 24 - 8) / 2
-    out += button(x + 12, ty + 8, tw, 54, 'Guardados', GRAY if tabs_active else BLUE)
-    out += button(x + 12 + tw + 8, ty + 8, tw, 54, 'Historial', BLUE if tabs_active else GRAY)
-    ry = ty + 70
+    if tabs_active is not None:
+        out += button(x + 12, ty + 8, tw, 54, 'Guardados', GRAY if tabs_active else BLUE)
+        out += button(x + 12 + tw + 8, ty + 8, tw, 54, 'Historial', BLUE if tabs_active else GRAY)
+    ry = ty + tabs_h
     for k, r in enumerate(rows):
         out += row(x, ry + k * rh, w, *r)
-    out += text(x + w - 24, y + h - 22, 'CERRAR', 15, ACCENT, 500, 'end')
+    out += text(x + w - 24, y + h - 22, button_label, 15, ACCENT, 500, 'end')
     return out
 
 def screen_saved():
@@ -351,6 +353,16 @@ def screen_history():
         ('history', 'Plaza Las Palmas', '8 nov · 2 veces · Av. Colón 3300', '4.9 km'),
         ('delete', 'Borrar todo el historial', None, None),
     ])
+    return svg(W, H, b)
+
+def screen_offline():
+    b = map_layer(W, H, CX, CY, 1.0, 8) + location_dot(W / 2, H / 2, 26) + search_bar(M, M, CW) + fabs(W, H)
+    b += dialog('Mapas sin conexión', None, [
+        ('map', 'México', 'Activo · 686 MB · datos del 28 jun 2026', None),
+        ('download', 'Descargar un mapa…', 'Por país o región · conviene usar Wi-Fi', None),
+        ('folder_open', 'Elegir un archivo .map…', 'Copiado a una memoria USB o SD', None),
+        ('search', 'Buscar mapas en el equipo y en USB', None, None),
+    ], w=640)
     return svg(W, H, b)
 
 def screen_phone():
@@ -398,7 +410,7 @@ def cover(nav_png):
     b += text(64, 250, 'Open Maps', 68, weight=700)
     for k, line in enumerate(['Mapa y navegación guiada para', 'autoestéreos Android baratos,', 'libre y sin rastreo.']):
         b += text(66, 310 + k * 38, line, 30, '#CFD8DC')
-    chips = ['< 0.5 MB', 'Android 8+', 'Sin cuenta', 'Voz en español']
+    chips = ['Mapa sin internet', 'Sin cuenta', 'Voz en español']
     x = 64
     for c in chips:
         cw = 22 + 9.6 * len(c)
@@ -419,7 +431,7 @@ SCREENS = [
     ('01-mapa', screen_browse), ('02-busqueda', screen_search), ('03-lugar', screen_place),
     ('04-ruta', screen_route), ('05-navegacion', lambda: screen_nav(False)),
     ('06-navegacion-noche', lambda: screen_nav(True)), ('07-mis-lugares', screen_saved),
-    ('08-historial', screen_history), ('09-telefono', screen_phone),
+    ('08-historial', screen_history), ('09-telefono', screen_phone), ('10-sin-conexion', screen_offline),
 ]
 
 def raster(files, fonts):

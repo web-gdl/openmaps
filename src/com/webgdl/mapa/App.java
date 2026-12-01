@@ -11,6 +11,7 @@ public final class App extends Application {
     Voice voice;
     NavEngine nav;
     com.webgdl.mapa.search.PlaceStore places;
+    com.webgdl.mapa.offline.OfflineMaps offline;
 
     @Override public void onCreate() {
         super.onCreate();
@@ -19,6 +20,22 @@ public final class App extends Application {
         Diag.log("inicio " + BuildInfo.VERSION + " · Android " + android.os.Build.VERSION.RELEASE + " (API " + android.os.Build.VERSION.SDK_INT + ") · " + android.os.Build.MODEL);
         prefs = getSharedPreferences("mapa", MODE_PRIVATE);
         tiles = new TileStore(this);
+        offline = new com.webgdl.mapa.offline.OfflineMaps(this, prefs);
+        offline.listener = new com.webgdl.mapa.offline.OfflineMaps.Listener() {
+            public void onMapsChanged() {
+                new android.os.Handler(getMainLooper()).post(new Runnable() { public void run() { tiles.offlineChanged(); } });
+            }
+        };
+        tiles.setOffline(offline);
+        com.webgdl.mapa.offline.MapDownloadService.setMaps(offline);
+        // abrir los mapas lee sus encabezados: en segundo plano para no retrasar el arranque
+        new Thread(new Runnable() { public void run() {
+            try {
+                offline.reload();
+                for (com.webgdl.mapa.offline.OfflineMaps.Info i : offline.list())
+                    Diag.log("mapa sin conexión " + i.name + (i.ok() ? (i.enabled ? " activo" : " desactivado") : ": " + i.error));
+            } catch (Throwable t) { Diag.log("mapas sin conexión", t); }
+        } }, "abrir-mapas").start();
         places = new com.webgdl.mapa.search.PlaceStore(new java.io.File(getFilesDir(), "lugares.json"), true);
         if (places.lastError() != null) Diag.log(places.lastError());
         if (prefs.contains("guardados") || prefs.contains("recientes")) {

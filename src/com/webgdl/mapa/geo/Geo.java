@@ -61,6 +61,14 @@ public final class Geo {
         }
         return java.util.Arrays.copyOf(out, n);
     }
+    /** ¿La tesela z/x/y toca el rectángulo [minLat, maxLat] × [minLon, maxLon]? */
+    public static boolean tileIntersects(int z, int x, int y, double minLat, double minLon, double maxLat, double maxLon) {
+        double n = 1 << z;
+        double west = xToLon(x / n), east = xToLon((x + 1) / n);
+        double north = yToLat(y / n), south = yToLat((y + 1) / n);
+        return south <= maxLat && north >= minLat && west <= maxLon && east >= minLon;
+    }
+
     public static String formatDist(double m) {
         if (m < 995) {
             int r = m < 100 ? (int) (Math.round(m / 10.0) * 10) : (int) (Math.round(m / 50.0) * 50);

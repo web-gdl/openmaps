@@ -1,5 +1,12 @@
 # Historial de versiones
 
+## 1.3.0 — 30-nov-2026
+- **Mapas sin conexión**: el mapa se ve sin internet en la zona de un mapa descargado al equipo. Usa archivos `.map` de Mapsforge (datos de OpenStreetMap) que la app dibuja en el estéreo; fuera de su zona se sigue usando el mapa en línea.
+- **Ajustes ▸ Mapas sin conexión**: descargar un mapa por país o región desde la app (con progreso en la notificación, reanudación si se corta y comprobación del archivo), elegir un `.map` copiado a una memoria USB o SD, o buscarlos en el equipo. Cada mapa se puede activar, desactivar, ver en el mapa o borrar.
+- Sin internet, los avisos de búsqueda y de rutas explican que el mapa sí funciona pero buscar y calcular rutas necesitan conexión.
+- Nuevos permisos: leer el almacenamiento (solo para buscar mapas copiados a USB o SD) y mantener el equipo despierto durante una descarga.
+- El APK pasa de 465 KB a 927 KB por el lector de mapas sin conexión (Mapsforge y AndroidSVG, compilados desde su código fuente) y su tema.
+
 ## 1.2.1 — 20-nov-2026
 - La app se llama ahora **Open Maps** (antes «Mapa Ligero»). Mismo paquete y misma firma: se instala encima de la versión anterior y conserva lo guardado.
 - Publicación en GitHub con documentación, imágenes y enlace de descarga fijo.

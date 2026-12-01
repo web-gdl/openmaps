@@ -70,6 +70,7 @@ final class MapView extends View implements TileStore.Listener {
     private final float[] pt = new float[2];
     private final double[] wpt = new double[2];
     private final int[] missing = new int[3 * 96];
+    private final int[] missingSrc = new int[96];
 
     private final GestureDetector gestures;
     private final ScaleGestureDetector scaler;
@@ -143,7 +144,11 @@ final class MapView extends View implements TileStore.Listener {
     boolean night() { return night; }
 
     void setAnchor(float fx, float fy) { anchorFx = fx; anchorFy = fy; invalidate(); }
-    void setTileScale(float s) { tileScale = Math.max(1f, Math.min(4f, s)); invalidate(); }
+    void setTileScale(float s) {
+        tileScale = Math.max(1f, Math.min(4f, s));
+        store.setOfflineSize(Math.round(256 * tileScale / 64f) * 64);
+        invalidate();
+    }
     int source() { return source; }
     /** src: fuente de teselas; dark: colores de noche; invert: la fuente no trae estilo oscuro y se invierte. */
     void setStyle(int src, boolean dark, boolean invert) {
@@ -334,14 +339,16 @@ final class MapView extends View implements TileStore.Listener {
                 float left = Math.round(ax + tx * T - ox), right = Math.round(ax + (tx + 1) * T - ox);
                 int xx = ((tx % n) + n) % n;
                 dst.set(left, top, right, bottom);
-                Bitmap b = store.peek(source, zt, xx, ty);
+                int src = store.sourceFor(zt, xx, ty);
+                Bitmap b = store.peek(src, zt, xx, ty);
                 if (b != null) c.drawBitmap(b, null, dst, tilePaint);
                 else {
-                    drawFallback(c, zt, xx, ty);
+                    drawFallback(c, src, zt, xx, ty);
                     anyMissing = true;
                     if (miss < missing.length - 2) {
                         int ddx = 2 * tx - x0 - x1, ddy = 2 * ty - y0 - y1;
                         missing[miss++] = xx; missing[miss++] = ty; missing[miss++] = ddx * ddx + ddy * ddy;
+                        missingSrc[miss / 3 - 1] = src;
                     }
                 }
             }
@@ -350,8 +357,9 @@ final class MapView extends View implements TileStore.Listener {
         while (miss > 0) {
             int far = 0;
             for (int i = 3; i < miss; i += 3) if (missing[i + 2] > missing[far + 2]) far = i;
-            store.get(source, zt, missing[far], missing[far + 1]);
+            store.get(missingSrc[far / 3], zt, missing[far], missing[far + 1]);
             miss -= 3;
+            missingSrc[far / 3] = missingSrc[miss / 3];
             missing[far] = missing[miss]; missing[far + 1] = missing[miss + 1]; missing[far + 2] = missing[miss + 2];
         }
         if (rx != null) drawRoute(c, P, ax, ay, ax + (float) minX, ay + (float) minY, ax + (float) maxX, ay + (float) maxY);
@@ -386,9 +394,9 @@ final class MapView extends View implements TileStore.Listener {
         else if (anyMissing) postInvalidateDelayed(2500);   // reintenta las teselas que fallaron
     }
 
-    private void drawFallback(Canvas c, int z, int x, int y) {
+    private void drawFallback(Canvas c, int from, int z, int x, int y) {
         for (int d = 1; d <= 5 && z - d >= 0; d++) {
-            Bitmap b = store.peek(source, z - d, x >> d, y >> d);
+            Bitmap b = store.peek(from, z - d, x >> d, y >> d);
             if (b == null) continue;
             int size = b.getWidth() >> d;
             if (size < 2) return;

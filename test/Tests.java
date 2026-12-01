@@ -48,6 +48,42 @@ public class Tests {
         return "{\"code\":\"Ok\",\"routes\":[{\"distance\":2300.0,\"duration\":200.0,\"legs\":[{\"steps\":[" + s1 + "," + s2 + "," + s3 + "]}]}],\"waypoints\":[]}";
     }
 
+    static void offlineTests() {
+        // índice de Apache en forma de tabla (como download.mapsforge.org)
+        String table = "<html><body><h1>Index of /maps/v5/north-america</h1><table>"
+                + "<tr><th><a href=\"?C=N;O=D\">Name</a></th><th><a href=\"?C=M;O=A\">Last modified</a></th><th><a href=\"?C=S;O=A\">Size</a></th></tr>"
+                + "<tr><td><a href=\"/maps/v5/\">Parent Directory</a></td><td>&nbsp;</td><td align=\"right\">  - </td></tr>"
+                + "<tr><td><a href=\"canada/\">canada/</a></td><td align=\"right\">2026-11-17 13:35  </td><td align=\"right\">  - </td></tr>"
+                + "<tr><td><a href=\"mexico.map\">mexico.map</a></td><td align=\"right\">2026-06-28 11:49  </td><td align=\"right\">686M</td></tr>"
+                + "<tr><td><a href=\"us-south.map\">us-south.map</a></td><td align=\"right\">2025-02-17 22:33  </td><td align=\"right\">2.8G</td></tr>"
+                + "<tr><td><a href=\"leeme.txt\">leeme.txt</a></td><td align=\"right\">2025-02-17 22:33  </td><td align=\"right\">1.2K</td></tr>"
+                + "</table></body></html>";
+        List<com.webgdl.mapa.offline.MapCatalog.Entry> e = com.webgdl.mapa.offline.MapCatalog.parse(table, "north-america/");
+        check("catálogo: carpeta y dos mapas, sin padre ni txt", e.size() == 3 && e.get(0).folder && e.get(0).path.equals("north-america/canada/"));
+        com.webgdl.mapa.offline.MapCatalog.Entry mx = null;
+        for (com.webgdl.mapa.offline.MapCatalog.Entry x : e) if (x.name.equals("mexico.map")) mx = x;
+        check("catálogo: México", mx != null && mx.label().equals("México") && mx.path.equals("north-america/mexico.map")
+                && mx.date.equals("2026-06-28") && mx.bytes == 686L * 1024 * 1024);
+        check("catálogo: tamaño en GB", e.get(e.size() - 1).bytes == (long) (2.8 * 1024 * 1024 * 1024) || e.get(1).bytes == (long) (2.8 * 1024 * 1024 * 1024));
+        // forma preformateada
+        String pre = "<pre><a href=\"../\">../</a>\n<a href=\"belize.map\">belize.map</a>     2026-05-01 10:00   12M\n"
+                + "<a href=\"south-america/\">south-america/</a>  2026-05-01 10:00    -\n</pre>";
+        e = com.webgdl.mapa.offline.MapCatalog.parse(pre, "");
+        check("catálogo: formato pre", e.size() == 2 && e.get(0).label().equals("Sudamérica") && e.get(1).bytes == 12L * 1024 * 1024 && e.get(1).date.equals("2026-05-01"));
+        check("catálogo: nombres", com.webgdl.mapa.offline.MapCatalog.pretty("new-mexico.map").equals("New Mexico")
+                && com.webgdl.mapa.offline.MapCatalog.pretty("north-america").equals("Norteamérica"));
+        check("catálogo: tamaños", com.webgdl.mapa.offline.MapCatalog.size(686L << 20).equals("686 MB")
+                && com.webgdl.mapa.offline.MapCatalog.size(3L << 30).equals("3.0 GB") && com.webgdl.mapa.offline.MapCatalog.size(-1).isEmpty());
+        // cobertura de teselas: México aproximado
+        double a1 = 14.3, o1 = -118.5, a2 = 32.8, o2 = -86.6;
+        int z = 12;
+        int gx = (int) (Geo.lonToX(-103.35) * (1 << z)), gy = (int) (Geo.latToY(20.67) * (1 << z));
+        check("tesela dentro (Guadalajara)", Geo.tileIntersects(z, gx, gy, a1, o1, a2, o2));
+        int mx2 = (int) (Geo.lonToX(-3.7) * (1 << z)), my2 = (int) (Geo.latToY(40.4) * (1 << z));
+        check("tesela fuera (Madrid)", !Geo.tileIntersects(z, mx2, my2, a1, o1, a2, o2));
+        check("tesela de borde a bajo zoom", Geo.tileIntersects(2, 0, 1, a1, o1, a2, o2) && !Geo.tileIntersects(2, 2, 1, a1, o1, a2, o2));
+    }
+
     static void placeStoreTests() throws Exception {
         java.io.File dir = java.nio.file.Files.createTempDirectory("lugares").toFile();
         java.io.File f = new java.io.File(dir, "lugares.json");
@@ -277,6 +313,7 @@ public class Tests {
         check("guardar lugar", rt != null && rt.name.equals("Casa, la de\nAna") && rt.lat == 20.5 && rt.lon == -103.25 && Place.unpack("x") == null);
 
         placeStoreTests();
+        offlineTests();
         System.out.println(ok + " pruebas correctas, " + bad + " fallas");
         if (bad > 0) System.exit(1);
     }
